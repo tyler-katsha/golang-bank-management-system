@@ -10,8 +10,8 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 
-	"github.com/tyler-katsha/bank-management-system-go/internal/domain"
-	"github.com/tyler-katsha/bank-management-system-go/internal/service"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/domain"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/service"
 )
 
 type BankUI struct {

@@ -1,4 +1,4 @@
-module github.com/tyler-katsha/bank-management-system-go
+module github.com/tyler-katsha/golang-bank-management-system
 
 go 1.27.3
 

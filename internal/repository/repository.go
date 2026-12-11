@@ -1,6 +1,6 @@
 package repository
 
-import "github.com/tyler-katsha/bank-management-system-go/internal/domain"
+import "github.com/tyler-katsha/golang-bank-management-system/internal/domain"
 
 type BankRepository interface{
 	CreateAccount(acc *domain.Account) error

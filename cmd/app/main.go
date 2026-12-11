@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
-	"github.com/tyler-katsha/bank-management-system-go/internal/repository"
-	"github.com/tyler-katsha/bank-management-system-go/internal/service"
-	"github.com/tyler-katsha/bank-management-system-go/ui"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/repository"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/service"
+	"github.com/tyler-katsha/golang-bank-management-system/ui"
 )
 
 func main() {

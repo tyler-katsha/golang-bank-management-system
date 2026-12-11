@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
-	"github.com/tyler-katsha/bank-management-system-go/internal/domain"
-	"github.com/tyler-katsha/bank-management-system-go/internal/repository"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/domain"
+	"github.com/tyler-katsha/golang-bank-management-system/internal/repository"
 )
 
 type BankService struct {
