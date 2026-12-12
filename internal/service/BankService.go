@@ -104,6 +104,13 @@ func (s *BankService) GetTransactions(accId string) ([]*domain.Transaction,error
 	return s.repo.GetTransactions(accId)
 }
 
+func (s *BankService) DeleteAccount(accId string) error {
+	if strings.TrimSpace(accId) == "" {
+		return domain.ErrAccountDoesntExist
+	}
+	return s.repo.DeleteAccount(accId)
+}
+
 func generateAccountNumber() string {
 	n, err := rand.Int(rand.Reader,big.NewInt(900_000_000_0))
 	if err != nil {

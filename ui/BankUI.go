@@ -23,6 +23,9 @@ import (
 const (
 	tabCreate = iota
 	tabDeposit
+	tabWithdraw
+	tabTransfer
+	tabDelete
 )
 
 type BankUI struct {
@@ -32,23 +35,44 @@ type BankUI struct {
 	accounts []*domain.Account
 
 	// Navigation tabs
-	activeTab     int
-	tabCreateBtn  widget.Clickable
-	tabDepositBtn widget.Clickable
+	activeTab      int
+	tabCreateBtn   widget.Clickable
+	tabDepositBtn  widget.Clickable
+	tabWithdrawBtn widget.Clickable
+	tabTransferBtn widget.Clickable
+	tabDeleteBtn   widget.Clickable
 
-	// Create Account form state
+	// Create Account form
 	ownerEditor    widget.Editor
 	currencyEditor widget.Editor
 	accTypeEnum    widget.Enum
 	createBtn      widget.Clickable
 
-	// Deposit form state
-	accIDEditor  widget.Editor
-	amountEditor widget.Editor
-	depositBtn   widget.Clickable
+	// Deposit form
+	depositAccIDEditor  widget.Editor
+	depositAmountEditor widget.Editor
+	depositBtn          widget.Clickable
+
+	// Withdraw form
+	withdrawAccIDEditor  widget.Editor
+	withdrawAmountEditor widget.Editor
+	withdrawBtn          widget.Clickable
+
+	// Transfer form
+	transferFromEditor   widget.Editor
+	transferToEditor     widget.Editor
+	transferAmountEditor widget.Editor
+	transferBtn          widget.Clickable
+
+	// Delete Account form
+	deleteAccIDEditor widget.Editor
+	deleteConfirm     widget.Bool
+	deleteBtn         widget.Clickable
 
 	// Account list state
-	list widget.List
+	list       widget.List
+	accClicks  []widget.Clickable
+	selectedID string
 
 	// Inline status feedback
 	statusMsg   string
@@ -63,13 +87,25 @@ func NewBankUI(svc *service.BankService) *BankUI {
 		activeTab: tabCreate,
 	}
 
-	u.ownerEditor.SingleLine = true
-	u.currencyEditor.SingleLine = true
+	// Configure single-line inputs
+	singleLineEditors := []*widget.Editor{
+		&u.ownerEditor,
+		&u.currencyEditor,
+		&u.depositAccIDEditor,
+		&u.depositAmountEditor,
+		&u.withdrawAccIDEditor,
+		&u.withdrawAmountEditor,
+		&u.transferFromEditor,
+		&u.transferToEditor,
+		&u.transferAmountEditor,
+		&u.deleteAccIDEditor,
+	}
+	for _, ed := range singleLineEditors {
+		ed.SingleLine = true
+	}
+
 	u.currencyEditor.SetText("ZAR")
 	u.accTypeEnum.Value = "SAVINGS"
-
-	u.accIDEditor.SingleLine = true
-	u.amountEditor.SingleLine = true
 	u.list.Axis = layout.Vertical
 
 	return u
@@ -81,7 +117,7 @@ func (u *BankUI) Run() {
 	go func() {
 		u.win.Option(
 			app.Title("Bank Management System"),
-			app.Size(unit.Dp(900), unit.Dp(540)),
+			app.Size(unit.Dp(980), unit.Dp(580)),
 		)
 		if err := u.loop(); err != nil {
 			log.Fatal(err)
@@ -105,12 +141,19 @@ func (u *BankUI) loop() error {
 
 			// Handle tab switches
 			if u.tabCreateBtn.Clicked(gtx) {
-				u.activeTab = tabCreate
-				u.statusMsg = ""
+				u.switchTab(tabCreate)
 			}
 			if u.tabDepositBtn.Clicked(gtx) {
-				u.activeTab = tabDeposit
-				u.statusMsg = ""
+				u.switchTab(tabDeposit)
+			}
+			if u.tabWithdrawBtn.Clicked(gtx) {
+				u.switchTab(tabWithdraw)
+			}
+			if u.tabTransferBtn.Clicked(gtx) {
+				u.switchTab(tabTransfer)
+			}
+			if u.tabDeleteBtn.Clicked(gtx) {
+				u.switchTab(tabDelete)
 			}
 
 			// Handle form submissions
@@ -120,16 +163,67 @@ func (u *BankUI) loop() error {
 			if u.depositBtn.Clicked(gtx) {
 				u.handleDeposit()
 			}
+			if u.withdrawBtn.Clicked(gtx) {
+				u.handleWithdraw()
+			}
+			if u.transferBtn.Clicked(gtx) {
+				u.handleTransfer()
+			}
+			if u.deleteBtn.Clicked(gtx) {
+				u.handleDeleteAccount()
+			}
 
-			// Split layout: 40% action panel on the left, 60% account list on the right
+			// Split layout: 42% action panel on the left, 58% account list on the right
 			layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-				layout.Flexed(0.40, u.layoutLeftPanel),
-				layout.Flexed(0.60, u.layoutAccountList),
+				layout.Flexed(0.42, u.layoutLeftPanel),
+				layout.Flexed(0.58, u.layoutAccountList),
 			)
 
 			e.Frame(gtx.Ops)
 		}
 	}
+}
+
+func (u *BankUI) switchTab(tab int) {
+	u.activeTab = tab
+	u.statusMsg = ""
+	u.deleteConfirm.Value = false
+}
+
+func (u *BankUI) setStatus(msg string, isErr bool) {
+	u.statusMsg = msg
+	u.statusIsErr = isErr
+}
+
+func (u *BankUI) selectAccount(accID string) {
+	u.selectedID = accID
+
+	switch u.activeTab {
+	case tabCreate:
+		u.activeTab = tabDeposit
+		u.depositAccIDEditor.SetText(accID)
+	case tabDeposit:
+		u.depositAccIDEditor.SetText(accID)
+	case tabWithdraw:
+		u.withdrawAccIDEditor.SetText(accID)
+	case tabTransfer:
+		from := strings.TrimSpace(u.transferFromEditor.Text())
+		to := strings.TrimSpace(u.transferToEditor.Text())
+		if from == "" {
+			u.transferFromEditor.SetText(accID)
+		} else if to == "" && from != accID {
+			u.transferToEditor.SetText(accID)
+		} else {
+			u.transferFromEditor.SetText(accID)
+			u.transferToEditor.SetText("")
+		}
+	case tabDelete:
+		u.deleteAccIDEditor.SetText(accID)
+		u.deleteConfirm.Value = false
+	}
+
+	// Redraw immediately so the left panel reflects the filled ID
+	u.win.Invalidate()
 }
 
 func (u *BankUI) layoutLeftPanel(gtx layout.Context) layout.Dimensions {
@@ -138,10 +232,20 @@ func (u *BankUI) layoutLeftPanel(gtx layout.Context) layout.Dimensions {
 			layout.Rigid(u.layoutTabs),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(16)}.Layout),
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-				if u.activeTab == tabCreate {
+				switch u.activeTab {
+				case tabCreate:
 					return u.layoutCreateAccountForm(gtx)
+				case tabDeposit:
+					return u.layoutDepositForm(gtx)
+				case tabWithdraw:
+					return u.layoutWithdrawForm(gtx)
+				case tabTransfer:
+					return u.layoutTransferForm(gtx)
+				case tabDelete:
+					return u.layoutDeleteForm(gtx)
+				default:
+					return layout.Dimensions{}
 				}
-				return u.layoutDepositForm(gtx)
 			}),
 			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 			layout.Rigid(u.layoutStatus),
@@ -150,20 +254,42 @@ func (u *BankUI) layoutLeftPanel(gtx layout.Context) layout.Dimensions {
 }
 
 func (u *BankUI) layoutTabs(gtx layout.Context) layout.Dimensions {
-	return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return u.tabButton(gtx, &u.tabCreateBtn, "Create Account", u.activeTab == tabCreate)
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return u.tabButton(gtx, &u.tabCreateBtn, "Create", u.activeTab == tabCreate, false)
+				}),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return u.tabButton(gtx, &u.tabDepositBtn, "Deposit", u.activeTab == tabDeposit, false)
+				}),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return u.tabButton(gtx, &u.tabWithdrawBtn, "Withdraw", u.activeTab == tabWithdraw, false)
+				}),
+			)
 		}),
-		layout.Rigid(layout.Spacer{Width: unit.Dp(8)}.Layout),
-		layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
-			return u.tabButton(gtx, &u.tabDepositBtn, "Deposit", u.activeTab == tabDeposit)
+		layout.Rigid(layout.Spacer{Height: unit.Dp(6)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return u.tabButton(gtx, &u.tabTransferBtn, "Transfer", u.activeTab == tabTransfer, false)
+				}),
+				layout.Rigid(layout.Spacer{Width: unit.Dp(6)}.Layout),
+				layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
+					return u.tabButton(gtx, &u.tabDeleteBtn, "Delete", u.activeTab == tabDelete, true)
+				}),
+			)
 		}),
 	)
 }
 
-func (u *BankUI) tabButton(gtx layout.Context, clickable *widget.Clickable, label string, active bool) layout.Dimensions {
+func (u *BankUI) tabButton(gtx layout.Context, clickable *widget.Clickable, label string, active bool, danger bool) layout.Dimensions {
 	btn := material.Button(u.th, clickable, label)
-	if !active {
+	if active && danger {
+		btn.Background = color.NRGBA{R: 195, G: 45, B: 45, A: 255}
+	} else if !active {
 		btn.Background = color.NRGBA{R: 225, G: 225, B: 225, A: 255}
 		btn.Color = color.NRGBA{R: 50, G: 50, B: 50, A: 255}
 	}
@@ -172,9 +298,7 @@ func (u *BankUI) tabButton(gtx layout.Context, clickable *widget.Clickable, labe
 
 func (u *BankUI) layoutCreateAccountForm(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return material.H6(u.th, "New Bank Account").Layout(gtx)
-		}),
+		layout.Rigid(material.H6(u.th, "New Bank Account").Layout),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return u.borderedInput(gtx, &u.ownerEditor, "Owner Full Name")
@@ -184,9 +308,7 @@ func (u *BankUI) layoutCreateAccountForm(gtx layout.Context) layout.Dimensions {
 			return u.borderedInput(gtx, &u.currencyEditor, "Currency (e.g. ZAR, USD)")
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return material.Body2(u.th, "Account Type").Layout(gtx)
-		}),
+		layout.Rigid(material.Body2(u.th, "Account Type").Layout),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(4)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 			return layout.Flex{Axis: layout.Horizontal}.Layout(gtx,
@@ -196,29 +318,77 @@ func (u *BankUI) layoutCreateAccountForm(gtx layout.Context) layout.Dimensions {
 			)
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return material.Button(u.th, &u.createBtn, "Create Account").Layout(gtx)
-		}),
+		layout.Rigid(material.Button(u.th, &u.createBtn, "Create Account").Layout),
 	)
 }
 
 func (u *BankUI) layoutDepositForm(gtx layout.Context) layout.Dimensions {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return material.H6(u.th, "Quick Deposit").Layout(gtx)
-		}),
+		layout.Rigid(material.H6(u.th, "Deposit Funds").Layout),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.borderedInput(gtx, &u.accIDEditor, "Account ID")
+			return u.borderedInput(gtx, &u.depositAccIDEditor, "Account ID (or click an account)")
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return u.borderedInput(gtx, &u.amountEditor, "Amount (e.g. 250.00)")
+			return u.borderedInput(gtx, &u.depositAmountEditor, "Amount (e.g. 250.00)")
 		}),
 		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
+		layout.Rigid(material.Button(u.th, &u.depositBtn, "Deposit").Layout),
+	)
+}
+
+func (u *BankUI) layoutWithdrawForm(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(material.H6(u.th, "Withdraw Funds").Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
 		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-			return material.Button(u.th, &u.depositBtn, "Deposit").Layout(gtx)
+			return u.borderedInput(gtx, &u.withdrawAccIDEditor, "Account ID (or click an account)")
 		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.borderedInput(gtx, &u.withdrawAmountEditor, "Amount (e.g. 100.00)")
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
+		layout.Rigid(material.Button(u.th, &u.withdrawBtn, "Withdraw").Layout),
+	)
+}
+
+func (u *BankUI) layoutTransferForm(gtx layout.Context) layout.Dimensions {
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(material.H6(u.th, "Transfer Between Accounts").Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.borderedInput(gtx, &u.transferFromEditor, "From Account ID")
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.borderedInput(gtx, &u.transferToEditor, "To Account ID")
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.borderedInput(gtx, &u.transferAmountEditor, "Amount (e.g. 150.00)")
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
+		layout.Rigid(material.Button(u.th, &u.transferBtn, "Transfer").Layout),
+	)
+}
+
+func (u *BankUI) layoutDeleteForm(gtx layout.Context) layout.Dimensions {
+	delBtn := material.Button(u.th, &u.deleteBtn, "Delete Account")
+	delBtn.Background = color.NRGBA{R: 195, G: 45, B: 45, A: 255}
+
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+		layout.Rigid(material.H6(u.th, "Delete Account").Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+		layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+			return u.borderedInput(gtx, &u.deleteAccIDEditor, "Account ID to delete")
+		}),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
+		layout.Rigid(material.CheckBox(u.th, &u.deleteConfirm, "Confirm permanent deletion").Layout),
+		layout.Rigid(layout.Spacer{Height: unit.Dp(14)}.Layout),
+		layout.Rigid(delBtn.Layout),
 	)
 }
 
@@ -247,35 +417,64 @@ func (u *BankUI) borderedInput(gtx layout.Context, ed *widget.Editor, hint strin
 }
 
 func (u *BankUI) layoutAccountList(gtx layout.Context) layout.Dimensions {
+	if len(u.accClicks) < len(u.accounts) {
+		u.accClicks = make([]widget.Clickable, len(u.accounts))
+	}
+
 	return layout.UniformInset(unit.Dp(16)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 				header := fmt.Sprintf("Accounts (%d)", len(u.accounts))
 				return material.H6(u.th, header).Layout(gtx)
 			}),
-			layout.Rigid(layout.Spacer{Height: unit.Dp(12)}.Layout),
+			layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+				hint := material.Caption(u.th, "Click an account to fill its ID into the active form.")
+				hint.Color = color.NRGBA{R: 110, G: 110, B: 110, A: 255}
+				return hint.Layout(gtx)
+			}),
+			layout.Rigid(layout.Spacer{Height: unit.Dp(10)}.Layout),
 			layout.Flexed(1, func(gtx layout.Context) layout.Dimensions {
 				if len(u.accounts) == 0 {
-					return material.Body1(u.th, "No accounts yet. Use the form on the left to create one.").Layout(gtx)
+					return material.Body1(u.th, "No accounts yet. Use the Create tab to add one.").Layout(gtx)
 				}
 
 				return material.List(u.th, &u.list).Layout(gtx, len(u.accounts), func(gtx layout.Context, i int) layout.Dimensions {
 					acc := u.accounts[i]
-					rowText := fmt.Sprintf(
-						"%s | %s | %s %.2f",
-						acc.AccountNumber,
-						acc.OwnerName,
-						acc.Currency,
-						float64(acc.BalanceCents)/100,
-					)
-					card := widget.Border{
-						Color:        color.NRGBA{R: 220, G: 220, B: 220, A: 255},
-						CornerRadius: unit.Dp(4),
-						Width:        unit.Dp(1),
+					if u.accClicks[i].Clicked(gtx) {
+						u.selectAccount(acc.ID)
 					}
+
+					borderColor := color.NRGBA{R: 220, G: 220, B: 220, A: 255}
+					borderWidth := unit.Dp(1)
+					if acc.ID == u.selectedID {
+						borderColor = u.th.Palette.ContrastBg
+						borderWidth = unit.Dp(2)
+					}
+
+					card := widget.Border{
+						Color:        borderColor,
+						CornerRadius: unit.Dp(4),
+						Width:        borderWidth,
+					}
+
+					primaryLine := fmt.Sprintf("%s  —  %s %.2f", acc.OwnerName, acc.Currency, float64(acc.BalanceCents)/100)
+					metaLine := fmt.Sprintf("ID: %s  |  No: %s", acc.ID, acc.AccountNumber)
+
 					return layout.Inset{Bottom: unit.Dp(8)}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
 						return card.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
-							return layout.UniformInset(unit.Dp(10)).Layout(gtx, material.Body1(u.th, rowText).Layout)
+							return material.Clickable(gtx, &u.accClicks[i], func(gtx layout.Context) layout.Dimensions {
+								return layout.UniformInset(unit.Dp(10)).Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+									return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+										layout.Rigid(material.Body1(u.th, primaryLine).Layout),
+										layout.Rigid(layout.Spacer{Height: unit.Dp(2)}.Layout),
+										layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+											lbl := material.Caption(u.th, metaLine)
+											lbl.Color = color.NRGBA{R: 100, G: 100, B: 100, A: 255}
+											return lbl.Layout(gtx)
+										}),
+									)
+								})
+							})
 						})
 					})
 				})
@@ -295,67 +494,154 @@ func (u *BankUI) handleCreateAccount() {
 	case "CHECKING":
 		accType = domain.AccountTypeChecking
 	default:
-		u.statusMsg = "Invalid account type selected."
-		u.statusIsErr = true
+		u.setStatus("Invalid account type selected.", true)
 		return
 	}
 
 	if owner == "" {
-		u.statusMsg = "Owner name is required."
-		u.statusIsErr = true
+		u.setStatus("Owner name is required.", true)
 		return
 	}
 	if len(currency) != 3 {
-		u.statusMsg = "Enter a 3-letter currency code (e.g. ZAR)."
-		u.statusIsErr = true
+		u.setStatus("Enter a 3-letter currency code (e.g. ZAR).", true)
 		return
 	}
 
-	// Adjust this call to match your exact BankService.CreateAccount signature
 	acc, err := u.svc.CreateAccount(owner, accType, currency)
 	if err != nil {
-		u.statusMsg = err.Error()
-		u.statusIsErr = true
+		u.setStatus(err.Error(), true)
 		return
 	}
 
 	u.ownerEditor.SetText("")
 	if u.refreshAccounts() {
-		u.statusMsg = fmt.Sprintf("Account %s created.", acc.AccountNumber)
-		u.statusIsErr = false
+		u.setStatus(fmt.Sprintf("Account %s created (ID: %s).", acc.AccountNumber, acc.ID), false)
 	}
 }
 
 func (u *BankUI) handleDeposit() {
-	accID := strings.TrimSpace(u.accIDEditor.Text())
-	amount, err := strconv.ParseFloat(strings.TrimSpace(u.amountEditor.Text()), 64)
-	if err != nil || amount <= 0 {
-		u.statusMsg = "Enter a valid positive number."
-		u.statusIsErr = true
+	accID := strings.TrimSpace(u.depositAccIDEditor.Text())
+	if accID == "" {
+		u.setStatus("Account ID is required.", true)
 		return
 	}
 
-	amountCents := int64(math.Round(amount * 100))
+	amountCents, err := parseAmountCents(u.depositAmountEditor.Text())
+	if err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
 	if err := u.svc.Deposit(accID, amountCents); err != nil {
-		u.statusMsg = err.Error()
-		u.statusIsErr = true
+		u.setStatus(err.Error(), true)
 		return
 	}
 
-	u.amountEditor.SetText("")
+	u.depositAmountEditor.SetText("")
 	if u.refreshAccounts() {
-		u.statusMsg = "Deposit completed."
-		u.statusIsErr = false
+		u.setStatus("Deposit completed.", false)
+	}
+}
+
+func (u *BankUI) handleWithdraw() {
+	accID := strings.TrimSpace(u.withdrawAccIDEditor.Text())
+	if accID == "" {
+		u.setStatus("Account ID is required.", true)
+		return
+	}
+
+	amountCents, err := parseAmountCents(u.withdrawAmountEditor.Text())
+	if err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
+	if err := u.svc.Withdraw(accID, amountCents); err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
+	u.withdrawAmountEditor.SetText("")
+	if u.refreshAccounts() {
+		u.setStatus("Withdrawal completed.", false)
+	}
+}
+
+func (u *BankUI) handleTransfer() {
+	fromID := strings.TrimSpace(u.transferFromEditor.Text())
+	toID := strings.TrimSpace(u.transferToEditor.Text())
+
+	if fromID == "" || toID == "" {
+		u.setStatus("Both source and destination Account IDs are required.", true)
+		return
+	}
+	if fromID == toID {
+		u.setStatus("Source and destination accounts must be different.", true)
+		return
+	}
+
+	amountCents, err := parseAmountCents(u.transferAmountEditor.Text())
+	if err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
+	if err := u.svc.Transfer(fromID, toID, amountCents); err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
+	u.transferAmountEditor.SetText("")
+	if u.refreshAccounts() {
+		u.setStatus("Transfer completed.", false)
+	}
+}
+
+func (u *BankUI) handleDeleteAccount() {
+	accID := strings.TrimSpace(u.deleteAccIDEditor.Text())
+	if accID == "" {
+		u.setStatus("Account ID is required.", true)
+		return
+	}
+	if !u.deleteConfirm.Value {
+		u.setStatus("Tick the confirmation box before deleting.", true)
+		return
+	}
+
+	if err := u.svc.DeleteAccount(accID); err != nil {
+		u.setStatus(err.Error(), true)
+		return
+	}
+
+	if u.selectedID == accID {
+		u.selectedID = ""
+	}
+	u.deleteAccIDEditor.SetText("")
+	u.deleteConfirm.Value = false
+	if u.refreshAccounts() {
+		u.setStatus("Account deleted.", false)
 	}
 }
 
 func (u *BankUI) refreshAccounts() bool {
 	accs, err := u.svc.ListAccounts()
 	if err != nil {
-		u.statusMsg = err.Error()
-		u.statusIsErr = true
+		u.setStatus(err.Error(), true)
 		return false
 	}
 	u.accounts = accs
+	u.accClicks = make([]widget.Clickable, len(accs))
 	return true
+}
+
+func parseAmountCents(raw string) (int64, error) {
+	amount, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || math.IsNaN(amount) || math.IsInf(amount, 0) || amount <= 0 {
+		return 0, fmt.Errorf("enter a valid positive amount")
+	}
+	cents := int64(math.Round(amount * 100))
+	if cents <= 0 {
+		return 0, fmt.Errorf("amount must be at least 0.01")
+	}
+	return cents, nil
 }
