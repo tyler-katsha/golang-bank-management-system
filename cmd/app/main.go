@@ -9,7 +9,17 @@ import (
 
 func main() {
 	fmt.Println("Initializing Bank Management System...")
-	repo := repository.NewMemoryStorage()
+	connStr := "postgres://postgres:your_password@localhost:5432/golangBank?sslmode=disable"
+	
+	repo, err := repository.NewPostgresStorage(connStr)
+
+	if err != nil {
+		fmt.Printf("Failed to initialize repository: %v\n", err)
+		return
+	}
+	
+	defer repo.Close()
+
 	svc := service.NewBankService(repo)
 	appUI := ui.NewBankUI(svc)
 
