@@ -10,4 +10,5 @@ type BankRepository interface{
 	Withdraw(accId string, amountCents int64) error
 	Transfer(fromId string,toId string, amountCents int64) error
 	GetTransactions(accId string) ([]*domain.Transaction,error)
+	DeleteAccount(accId string) error
 }

@@ -10,14 +10,14 @@ import (
 )
 
 type MemoryStorage struct {
-	mux sync.RWMutex
-	accounts map[string]*domain.Account
+	mux          sync.RWMutex
+	accounts     map[string]*domain.Account
 	transactions map[string]*domain.Transaction
 }
 
 func NewMemoryStorage() *MemoryStorage {
 	return &MemoryStorage{
-		accounts: make(map[string]*domain.Account),
+		accounts:     make(map[string]*domain.Account),
 		transactions: make(map[string]*domain.Transaction),
 	}
 }
@@ -26,7 +26,7 @@ func (m *MemoryStorage) CreateAccount(acc *domain.Account) error {
 	m.mux.Lock()
 	defer m.mux.Unlock()
 
-	if _,exists := m.accounts[acc.ID]; exists {
+	if _, exists := m.accounts[acc.ID]; exists {
 		return domain.ErrAccountAlreadyExist
 	}
 
@@ -35,63 +35,60 @@ func (m *MemoryStorage) CreateAccount(acc *domain.Account) error {
 	return nil
 }
 
-func (m *MemoryStorage) GetAccount(accId string) (*domain.Account,error) {
+func (m *MemoryStorage) GetAccount(accId string) (*domain.Account, error) {
 
 	m.mux.RLock()
 	defer m.mux.RUnlock()
 
-	account,exists := m.accounts[accId]
+	account, exists := m.accounts[accId]
 
 	if !exists {
-		return &domain.Account{},domain.ErrAccountDoesntExist
-	
+		return &domain.Account{}, domain.ErrAccountDoesntExist
+
 	}
 
-	return account,nil
+	return account, nil
 }
 func (m *MemoryStorage) ListAccounts() ([]*domain.Account, error) {
 	m.mux.RLock()
 
 	defer m.mux.RUnlock()
 
-	accounts := make([]*domain.Account,0,len(m.accounts))
+	accounts := make([]*domain.Account, 0, len(m.accounts))
 
-	for _,acc := range m.accounts {
-		accounts = append(accounts,acc)
+	for _, acc := range m.accounts {
+		accounts = append(accounts, acc)
 	}
-	
-	return accounts,nil
+
+	return accounts, nil
 }
 func (m *MemoryStorage) Deposit(accId string, amountCents int64) error {
 	m.mux.Lock()
 	defer m.mux.Unlock()
 
-	account,err := m.GetAccount(accId)
-
-	if err != nil {
-		return err
+	account, exists := m.accounts[accId]
+	if !exists {
+		return domain.ErrAccountDoesntExist
 	}
-
 	account.BalanceCents += amountCents
 
-	depositRef := fmt.Sprintf("Deposit amount %d to account %s",amountCents,account.AccountNumber)
+	depositRef := fmt.Sprintf("Deposit amount %d to account %s", amountCents, account.AccountNumber)
 	transaction := domain.Transaction{
-		ID: uuid.New().String(),
-		AccountID: account.AccountNumber,
-		Type: domain.TransactionTypeTransferDeposit,
-		AmountCents: amountCents,
+		ID:                uuid.New().String(),
+		AccountID:         account.AccountNumber,
+		Type:              domain.TransactionTypeTransferDeposit,
+		AmountCents:       amountCents,
 		BalanceAfterCents: account.BalanceCents,
-		CounterpartyID: "",
-		Reference: depositRef,
-		CreatedAt: time.Now(),
+		CounterpartyID:    "",
+		Reference:         depositRef,
+		CreatedAt:         time.Now(),
 	}
 
-	if _,exists := m.transactions[transaction.ID]; exists {
+	if _, exists := m.transactions[transaction.ID]; exists {
 		return domain.ErrTransactionAlreadyExist
 	}
 
 	m.transactions[transaction.ID] = &transaction
-
 
 	return nil
 }
@@ -99,10 +96,9 @@ func (m *MemoryStorage) Withdraw(accId string, amountCents int64) error {
 	m.mux.Lock()
 	defer m.mux.Unlock()
 
-	account,err := m.GetAccount(accId)
-
-	if err != nil {
-		return err
+	account, exists := m.accounts[accId]
+	if !exists {
+		return domain.ErrAccountDoesntExist
 	}
 
 	if amountCents <= account.BalanceCents {
@@ -111,20 +107,20 @@ func (m *MemoryStorage) Withdraw(accId string, amountCents int64) error {
 		return domain.ErrInsuffientFunds
 	}
 
-	withdrawRef := fmt.Sprintf("Withdraw amount %d to account %s",amountCents,account.AccountNumber)
+	withdrawRef := fmt.Sprintf("Withdraw amount %d to account %s", amountCents, account.AccountNumber)
 
 	transaction := domain.Transaction{
-		ID: uuid.New().String(),
-		AccountID: account.AccountNumber,
-		Type: domain.TransactionTypeTransferWithdraw,
-		AmountCents: amountCents,
+		ID:                uuid.New().String(),
+		AccountID:         account.AccountNumber,
+		Type:              domain.TransactionTypeTransferWithdraw,
+		AmountCents:       amountCents,
 		BalanceAfterCents: account.BalanceCents,
-		CounterpartyID: "",
-		Reference: withdrawRef,
-		CreatedAt: time.Now(),
+		CounterpartyID:    "",
+		Reference:         withdrawRef,
+		CreatedAt:         time.Now(),
 	}
 
-	if _,exists := m.transactions[transaction.ID]; exists {
+	if _, exists := m.transactions[transaction.ID]; exists {
 		return domain.ErrTransactionAlreadyExist
 	}
 
@@ -132,20 +128,18 @@ func (m *MemoryStorage) Withdraw(accId string, amountCents int64) error {
 
 	return nil
 }
-func (m *MemoryStorage) Transfer(fromId string,toId string, amountCents int64) error {
+func (m *MemoryStorage) Transfer(fromId string, toId string, amountCents int64) error {
 	m.mux.Lock()
 	defer m.mux.Unlock()
 
-	fromAccount,err := m.GetAccount(fromId)
-
-	if err != nil {
-		return err
+	fromAccount, exists := m.accounts[fromId]
+	if !exists {
+		return domain.ErrAccountDoesntExist
 	}
 
-	toAccount,err := m.GetAccount(toId)
-
-	if err != nil {
-		return err
+	toAccount, exists := m.accounts[fromId]
+	if !exists {
+		return domain.ErrAccountDoesntExist
 	}
 
 	if amountCents <= fromAccount.BalanceCents {
@@ -155,37 +149,36 @@ func (m *MemoryStorage) Transfer(fromId string,toId string, amountCents int64) e
 		return domain.ErrInsuffientFunds
 	}
 
-	transferRefFrom := fmt.Sprintf("Transfer to %s",toAccount.AccountNumber)
-	transferRefTo := fmt.Sprintf("Transfer from %s",fromAccount.AccountNumber)
+	transferRefFrom := fmt.Sprintf("Transfer to %s", toAccount.AccountNumber)
+	transferRefTo := fmt.Sprintf("Transfer from %s", fromAccount.AccountNumber)
 
 	transactionFrom := domain.Transaction{
-		ID: uuid.New().String(),
-		AccountID: fromAccount.AccountNumber,
-		Type: domain.TransactionTypeTransferOut,
-		AmountCents: amountCents,
+		ID:                uuid.New().String(),
+		AccountID:         fromAccount.AccountNumber,
+		Type:              domain.TransactionTypeTransferOut,
+		AmountCents:       amountCents,
 		BalanceAfterCents: fromAccount.BalanceCents,
-		CounterpartyID: toAccount.AccountNumber,
-		Reference: transferRefFrom,
-		CreatedAt: time.Now(),
+		CounterpartyID:    toAccount.AccountNumber,
+		Reference:         transferRefFrom,
+		CreatedAt:         time.Now(),
 	}
 
-	
 	transactionTo := domain.Transaction{
-		ID: uuid.New().String(),
-		AccountID: toAccount.AccountNumber,
-		Type: domain.TransactionTypeTransferIn,
-		AmountCents: amountCents,
+		ID:                uuid.New().String(),
+		AccountID:         toAccount.AccountNumber,
+		Type:              domain.TransactionTypeTransferIn,
+		AmountCents:       amountCents,
 		BalanceAfterCents: toAccount.BalanceCents,
-		CounterpartyID: fromAccount.AccountNumber,
-		Reference: transferRefTo,
-		CreatedAt: time.Now(),
+		CounterpartyID:    fromAccount.AccountNumber,
+		Reference:         transferRefTo,
+		CreatedAt:         time.Now(),
 	}
 
-	if _,exists := m.transactions[transactionFrom.ID]; exists {
+	if _, exists := m.transactions[transactionFrom.ID]; exists {
 		return domain.ErrTransactionAlreadyExist
 	}
 
-	if _,exists := m.transactions[transactionTo.ID]; exists {
+	if _, exists := m.transactions[transactionTo.ID]; exists {
 		return domain.ErrTransactionAlreadyExist
 	}
 
@@ -194,15 +187,35 @@ func (m *MemoryStorage) Transfer(fromId string,toId string, amountCents int64) e
 
 	return nil
 }
-func (m *MemoryStorage) GetTransactions(accId string) ([]*domain.Transaction,error) {
-	
-	transactions := make([]*domain.Transaction,0,len(m.transactions))
+func (m *MemoryStorage) GetTransactions(accId string) ([]*domain.Transaction, error) {
 
-	for _,trans := range m.transactions {
+	transactions := make([]*domain.Transaction, 0, len(m.transactions))
+
+	for _, trans := range m.transactions {
 		if accId == trans.AccountID {
-			transactions = append(transactions,trans)
+			transactions = append(transactions, trans)
 		}
 	}
 
-	return transactions,nil
+	return transactions, nil
+}
+
+func (m *MemoryStorage) DeleteAccount(accId string) error {
+	m.mux.Lock()
+	defer m.mux.Unlock()
+
+	account, exists := m.accounts[accId]
+	if !exists {
+		return domain.ErrAccountDoesntExist
+	}
+	
+	delete(m.accounts, accId)
+
+	// Remove associated transactions
+	for transID, trans := range m.transactions {
+		if trans.AccountID == account.AccountNumber {
+			delete(m.transactions, transID)
+		}
+	}
+	return nil
 }
